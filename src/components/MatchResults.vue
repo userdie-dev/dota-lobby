@@ -9,9 +9,6 @@
         <Menu id="export-menu" ref="exportMenu" :model="exportOptions" popup />
       </div>
     </div>
-    <p v-if="verified" class="diagnostics">Экспорт содержит все найденные матчи.</p>
-    <p v-if="verified && filtering" class="diagnostics">Проверка состава матчей: {{ checkedCount }} / {{ totalMatches }}</p>
-    <p v-if="verified && !filtering && unverifiedCount" class="diagnostics">Не удалось проверить состав {{ unverifiedCount }} матчей; они не включены в фильтр.</p>
     <div class="overflow-auto">
       <DataTable :value="pageMatches" v-model:selection="selection" dataKey="match_id" selectionMode="single"
         :metaKeySelection="false" @row-select="emit('select', $event.data as Match)">
@@ -43,7 +40,7 @@ import Menu from 'primevue/menu';
 import HeroAvatar from './HeroAvatar.vue';
 import {duration, heroName} from '../hero';
 import type {Match} from '../types';
-const props = defineProps<{matches: Match[]; verified: boolean; busy: boolean; hasSummary: boolean; filtering: boolean; checkedCount: number; totalMatches: number; unverifiedCount: number; drawerVisible: boolean}>();
+const props = defineProps<{matches: Match[]; verified: boolean; busy: boolean; hasSummary: boolean; drawerVisible: boolean}>();
 const emit = defineEmits<{(event: 'select', match: Match): void; (event: 'update:verified', value: boolean): void}>();
 const exportMenu = ref<InstanceType<typeof Menu> | null>(null);
 const exportOptions = [
@@ -66,8 +63,8 @@ watch(() => props.matches.length, length => { if (first.value >= length) first.v
 :deep(.match-paginator) {
   margin-top: 12px;
   padding: 4px 0;
-  border-block: 1px solid #292b30;
-  background: #18181b;
+  border: 0;
+  background: transparent;
 }
 :deep(.match-paginator .p-paginator-content),
 :deep(.match-paginator .p-paginator-pages) {

@@ -52,9 +52,12 @@ export function gcSession(client) {
       clearTimeout(timer);
     }
   }
-  async function history(accountId, cursor, heroId) {
+  async function ensureReady() {
     if (!ready) await wait(hello => ({ hello }),
       () => client.sendToGC(570, 4006, {}, Buffer.from([0x38, 1]))); // ClientHello.engine = Source2
+  }
+  async function history(accountId, cursor, heroId) {
+    await ensureReady();
     const id = ++serial;
     const message = Request.fromObject({ account_id: accountId, matches_requested: 20,
       include_practice_matches: true, request_id: id, ...(heroId !== undefined && {hero_id:heroId}), ...(cursor && {start_at_match_id: cursor}) });
@@ -68,7 +71,7 @@ export function gcSession(client) {
     }
   }
   history.details = async matchId => {
-    if (!ready) throw new HistoryError('Нет соединения с GC');
+    await ensureReady();
     const id = ++serial;
     return wait(details => ({details, id, matchId}), () =>
       client.sendToGC(570, 7095, {}, Buffer.from(MatchDetailsRequest.encode(MatchDetailsRequest.fromObject({match_id:matchId})).finish()),

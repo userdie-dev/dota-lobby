@@ -7,13 +7,14 @@
       </div>
       <button type="button" class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[var(--surface-card)] px-4 py-2.5 text-sm text-[var(--text-color)] transition-colors hover:bg-[var(--surface-100)]"
         aria-haspopup="dialog" @click="accountDialog = true">
-        <span :class="['h-2 w-2 rounded-full', state.authenticated ? 'bg-emerald-400' : 'bg-amber-400']"></span>
-        {{ state.authenticated ? 'Аккаунт подключён' : 'Подключить аккаунт' }}
+        <img v-if="state.authenticated && state.account?.avatarUrl" :src="state.account.avatarUrl" alt="" class="h-9 w-9 rounded-full object-cover" @error="hideAccountAvatar" />
+        <span v-else :class="['h-2 w-2 rounded-full', state.authenticated ? 'bg-emerald-400' : 'bg-amber-400']"></span>
+        <span class="text-left"><span class="block">{{ state.authenticated ? (state.account?.name || 'Аккаунт подключён') : 'Подключить аккаунт' }}</span><small v-if="state.authenticated && state.account" class="block text-xs text-[var(--text-color-secondary)]">Аккаунт подключён · ID {{ state.account.accountId }}</small></span>
       </button>
     </header>
-    <SteamAccount v-model:visible="accountDialog" :authenticated="state.authenticated" :status="state.status" :message="state.message" :qr="state.qr" @retry="retrySignIn" />
+    <SteamAccount v-model:visible="accountDialog" :authenticated="state.authenticated" :status="state.status" :message="state.message" :qr="state.qr" :account="state.account" @retry="retrySignIn" />
     <SearchControls v-model:fromDate="fromDate" :busy="busy"
-      :disabled="!state.authenticated || busy || filtering || detailsLoading || pendingDetails > 0" @search="findMatches" />
+      :disabled="!state.authenticated || busy || detailsLoading || pendingDetails > 0" @search="findMatches" />
     <div v-if="busy" class="flex min-h-48 flex-col items-center justify-center gap-4 text-center" role="status" aria-live="polite">
       <ProgressSpinner style="width: 42px; height: 42px" strokeWidth="4" aria-label="Идёт поиск матчей" />
       <div><strong>Идёт поиск матчей</strong><p class="muted mt-2">{{ state.message }}</p></div>
@@ -28,10 +29,9 @@
         <a v-if="state.summary" href="/api/download/history-diagnostics.json">Скачать данные для проверки</a>
       </p>
       <template v-if="state.summary">
-        <MatchStats :summary="displaySummary" :partial="state.summary.status === 'partial' || (verified && (filtering || unverifiedCount > 0))" />
+        <MatchStats :summary="displaySummary" :partial="state.summary.status === 'partial' || (verified && unverifiedCount > 0)" />
         <MatchResults :matches="filteredMatches" v-model:verified="verified" :busy="busy" :hasSummary="true"
-          :filtering="filtering" :checkedCount="checkedCount" :totalMatches="state.matches.length" :unverifiedCount="unverifiedCount"
-          :drawerVisible="drawerVisible" @select="openMatch" />
+              :drawerVisible="drawerVisible" @select="openMatch" />
       </template>
     </template>
     <MatchDrawer v-model:visible="drawerVisible" :match="selectedMatch" :details="selectedDetails" :loading="detailsLoading"
@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import verifiedPlayers from './verified-players.json';
 import { getUnixTime, startOfDay } from 'date-fns';
 
@@ -53,7 +53,7 @@ import MatchDrawer from './components/MatchDrawer.vue';
 import type { Match, MatchDetails } from './types';
 
 interface State {
-  status: string; message: string; authenticated: boolean; qr?: string; matches: Match[];
+  status: string; message: string; authenticated: boolean; qr?: string; account?: {accountId: number; steamId: string; name: string | null; avatarUrl: string | null}; matches: Match[];
   diagnostics?: { pages: number; received: number; practice: number; lobbyTypes: Record<string, number> };
   summary?: { account_id: string; status: string; practice_matches: number; wins: number; losses: number; unknown: number; winrate_percent: number | null };
 }
@@ -78,16 +78,22 @@ const selectedDetails = ref<MatchDetails | null>(null);
 const detailsLoading = ref(false);
 const pendingDetails = ref(0);
 const detailError = ref('');
-const filtering = ref(false);
-const checkedCount = ref(0);
-const matchChecks = ref<Record<string, boolean | null>>({});
-const detailsCache = new Map<string, MatchDetails>();
+const detailsCache = reactive(new Map<string, MatchDetails>());
 let detailQueue: Promise<void> = Promise.resolve();
-let filterGeneration = 0;
 let drawerGeneration = 0;
 const sorted = computed(() => [...state.value.matches].sort((a,b) => (b.start_time ?? 0) - (a.start_time ?? 0)));
+const matchChecks = computed<Record<string, boolean | null>>(() => {
+  const accountId = Number(state.value.summary?.account_id);
+  const accountKnown = Number.isSafeInteger(accountId) && accountId > 0;
+  return Object.fromEntries(state.value.matches.map(match => {
+    const players = detailsCache.get(match.match_id)?.players ?? [];
+    const found = accountKnown && players.some(player => player.account_id != null && player.account_id !== accountId && verifiedIds.has(player.account_id));
+    const unknown = !accountKnown || !players.length || players.some(player => !player.account_id || player.account_id === 4294967295);
+    return [match.match_id, found ? true : unknown ? null : false];
+  }));
+});
 const filteredMatches = computed(() => verified.value ? sorted.value.filter(match => matchChecks.value[match.match_id] === true) : sorted.value);
-const unverifiedCount = computed(() => state.value.matches.filter(match => matchChecks.value[match.match_id] !== true && matchChecks.value[match.match_id] !== false).length);
+const unverifiedCount = computed(() => state.value.matches.filter(match => matchChecks.value[match.match_id] == null).length);
 const displaySummary = computed(() => {
   const matches = filteredMatches.value;
   const wins = matches.filter(match => match.winner === true).length;
@@ -95,6 +101,7 @@ const displaySummary = computed(() => {
   return {practice_matches: matches.length, wins, losses, unknown: matches.length - wins - losses,
     winrate_percent: wins + losses ? 100 * wins / (wins + losses) : null};
 });
+function hideAccountAvatar(event: Event) { (event.target as HTMLImageElement).style.display = 'none'; }
 function getDetails(matchId: string): Promise<MatchDetails> {
   const cached = detailsCache.get(matchId);
   if (cached) return Promise.resolve(cached);
@@ -136,25 +143,6 @@ async function loadSelectedDetails() {
     if (generation === drawerGeneration) detailsLoading.value = false;
   }
 }
-watch(verified, async enabled => {
-  const generation = ++filterGeneration;
-  if (!enabled) { filtering.value = false; return; }
-  filtering.value = true;
-  checkedCount.value = 0;
-  const accountId = Number(state.value.summary?.account_id);
-  const accountKnown = Number.isSafeInteger(accountId) && accountId > 0;
-  for (const match of state.value.matches) {
-    if (generation !== filterGeneration) return;
-    try {
-      const details = await getDetails(match.match_id);
-      const players = details.players ?? [];
-      const found = accountKnown && players.some(player => player.account_id != null && player.account_id !== accountId && verifiedIds.has(player.account_id));
-      matchChecks.value[match.match_id] = found ? true : !accountKnown || !players.length || players.some(player => !player.account_id || player.account_id === 4294967295) ? null : false;
-    } catch { matchChecks.value[match.match_id] = null; }
-    checkedCount.value++;
-  }
-  if (generation === filterGeneration) filtering.value = false;
-});
 async function retrySignIn() {
   try {
     const response = await fetch('/auth/retry', {method: 'POST'});
@@ -168,8 +156,6 @@ async function findMatches() {
   searchStarting.value = true;
   try {
     verified.value = false;
-    matchChecks.value = {};
-    detailsCache.clear();
     const fromTime = fromDate.value ? getUnixTime(startOfDay(fromDate.value)) : undefined;
     const response = await fetch('/api/search', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fromTime})});
     if (!response.ok) throw new Error();

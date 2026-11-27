@@ -2,6 +2,7 @@ import express from 'express';
 import {once} from 'node:events';
 import {randomInt} from 'node:crypto';
 import path from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {writeFile} from 'node:fs/promises';
 import SteamUser from 'steam-user';
 import open from 'open';
@@ -9,10 +10,13 @@ import {gcSession} from './gc-session.mjs';
 import {exportHistory, HistoryError} from './server-dist/export.js';
 import {clientToken} from './steam-auth.mjs';
 import {watchSteamConnection} from './steam-connection.mjs';
+import {loadSteamProfile} from './steam-profile.mjs';
 import {isVerifiedMatch} from './verified-matches.mjs';
 import {createMatchesWorkbook} from './excel-export.mjs';
 
-const cli = process.argv.includes('--cli');
+const appDirectory = path.dirname(fileURLToPath(import.meta.url));
+
+export async function startWebServer({port = 1420, dataDir = process.cwd(), staticDir = path.join(appDirectory, 'dist'), cli = false, autoAuthenticate = true} = {}) {
 const app = express();
 let origin, directory, active = false, detailsBusy = false, authenticating = false, needsSignIn = false, conflict = false, client, request;
 const logonID = randomInt(1, 0x100000000);
@@ -42,9 +46,13 @@ async function authenticate() {
   needsSignIn = false;
   conflict = false;
   state.status = 'login';
+  delete state.account;
   state.message = 'Получение QR-кода для подключения к Steam';
   const current = new SteamUser({dataDirectory:null, enablePicsCache:false, autoRelogin:true});
   client = current;
+  current.on('accountInfo', name => {
+    if (client === current && state.account) state.account.name = name;
+  });
   request = gcSession(current);
   try {
     const refreshToken = await clientToken(qr => {
@@ -56,6 +64,7 @@ async function authenticate() {
     current.logOn({refreshToken, logonID});
     await loggedOn;
     state.authenticated = true;
+    loadSteamProfile(current, profile => { if (client === current && state.authenticated) state.account = profile; });
     state.status = 'ready';
     state.message = 'Steam подключён. Выберите дату и нажмите «Найти»';
     watchSteamConnection(current, {
@@ -70,6 +79,7 @@ async function authenticate() {
       onReconnect() {
         if (client !== current) return;
         state.authenticated = true;
+        loadSteamProfile(current, profile => { if (client === current && state.authenticated) state.account = profile; });
         if (!active) {
           state.status = 'ready';
           state.message = 'Steam подключён. Выберите дату и нажмите «Найти»';
@@ -133,7 +143,7 @@ async function run(fromTime, verified = false) {
   delete state.diagnostics;
   try {
     const accountId = client.steamID.accountid;
-    directory = path.resolve('export', String(accountId), ...(fromTime === undefined ? [] : ['from-' + fromTime]), ...(verified ? ['verified-others'] : []));
+    directory = path.resolve(dataDir, 'export', String(accountId), ...(fromTime === undefined ? [] : ['from-' + fromTime]), ...(verified ? ['verified-others'] : []));
     state.status = 'running';
     state.message = 'Подключение к Dota 2 GC';
     let pages = 0;
@@ -224,13 +234,35 @@ app.get('/api/download/:file', (req, res) => {
   if (!directory || !state.summary || !['summary.json','matches.csv','history-diagnostics.json'].includes(req.params.file)) return res.sendStatus(404);
   res.download(path.join(directory, req.params.file));
 });
-app.use(express.static(path.resolve('dist')));
+app.use(express.static(staticDir));
 app.use((error, req, res, next) => res.sendStatus(error.status ?? 500));
-const server = app.listen(cli ? 0 : 1420, '127.0.0.1', async () => {
-  origin = 'http://127.0.0.1:' + server.address().port;
-  void authenticate();
-  if (!cli) return console.log(origin);
+const server = await new Promise((resolve, reject) => {
+  const listener = app.listen(port, '127.0.0.1', () => resolve(listener));
+  listener.once('error', reject);
+});
+origin = 'http://127.0.0.1:' + server.address().port;
+if (autoAuthenticate) void authenticate();
+if (cli) {
   const url = origin + '/confirm';
   console.log('Открывается страница с QR-кодом. Если браузер не открылся, перейдите по ссылке:', url);
   try { await open(url); } catch { /* The link is also available in the terminal. */ }
-});
+} else {
+  console.log(origin);
+}
+return {
+  origin,
+  close: () => new Promise((resolve, reject) => {
+    client?.logOff();
+    server.close(error => error ? reject(error) : resolve());
+  })
+};
+}
+
+const direct = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (direct) {
+  const cli = process.argv.includes('--cli');
+  startWebServer({cli, port: cli ? 0 : 1420}).catch(error => {
+    console.error('Не удалось запустить локальный сервер:', error.message);
+    process.exitCode = 1;
+  });
+}

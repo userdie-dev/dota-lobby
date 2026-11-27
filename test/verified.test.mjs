@@ -20,10 +20,11 @@ test('verified matches require at least one listed player and treat hidden playe
   await assert.rejects(isVerifiedMatch('10', async () => ({}), 191359009), HistoryError);
 });
 
-test('details request encodes full match id and ignores a reply for another match', async () => {
+test('details reconnects to GC, encodes full match id and ignores another match', async () => {
   const client = new EventEmitter();
+  let handshakes = 0;
   client.sendToGC = (app, type, header, body, reply) => {
-    if (type === 4006) return client.emit('receivedFromGC', app, 4004, Buffer.alloc(0));
+    if (type === 4006) { handshakes++; return client.emit('receivedFromGC', app, 4004, Buffer.alloc(0)); }
     if (type === 7408) return reply(app, 7409, Buffer.alloc(0));
     assert.equal(type, 7095);
     assert.equal(MatchDetailsRequest.toObject(MatchDetailsRequest.decode(body), {longs:String}).match_id, '18446744073709551615');
@@ -32,7 +33,9 @@ test('details request encodes full match id and ignores a reply for another matc
   };
   const request = gcSession(client);
   await request(1, null);
+  client.emit('disconnected');
   assert.equal((await request.details('18446744073709551615')).match.players[0].account_id, 191359009);
+  assert.equal(handshakes, 2);
 });
 
 test('unknown player details keep the page resumable and never add the unchecked match', async () => {

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "export": "pnpm run build:server && node web-server.mjs --cli",
@@ -12,7 +12,9 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "vue-tsc --noEmit && vite build && pnpm run build:server",
     "start": "node web-server.mjs",
-    "test": "pnpm run build:server && node --test"
+    "test": "pnpm run build:server && node --test",
+    "desktop:dev": "pnpm run build && electron .",
+    "dist:win": "pnpm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -34,10 +36,45 @@
     "@types/node": "^26.6.11",
     "@types/steam-user": "^5.1.1",
     "@vitejs/plugin-vue": "^5.1.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^5.4.0",
     "vue-tsc": "^3.3.14"
   },
-  "packageManager": "pnpm@10.12.1"
+  "packageManager": "pnpm@10.12.1",
+  "main": "electron/main.mjs",
+  "author": "Dota Lobby",
+  "build": {
+    "appId": "dev.userdie.dotalobby",
+    "productName": "Dota Lobby",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "server-dist/**/*",
+      "electron/**/*",
+      "*.mjs",
+      "src/verified-players.json",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Dota-Lobby-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  }
 }
