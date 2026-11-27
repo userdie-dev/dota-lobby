@@ -1,6 +1,6 @@
 use std::{fs, process::Command};
-use serde::Serialize;
-#[derive(Serialize)]
+use serde::{Deserialize, Serialize};
+#[derive(Deserialize, Serialize)]
 struct Capture { words: serde_json::Value, width: u32, height: u32, image: String }
 fn script(name: &str, args: &[String]) -> Result<String, String> {
     let source = match name { "capture" => include_str!("../scripts/capture.ps1"), "scroll" => include_str!("../scripts/scroll.ps1"), _ => return Err("Unknown action".into()) };

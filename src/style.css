@@ -1,15 +1,5 @@
 @import "tailwindcss";
-@layer base {
-  :root { font-family: Inter, "Segoe UI", sans-serif; color: #e7edf3; background: #0c1118; font-synthesis: none; }
-  h1 { @apply text-[30px] md:text-[38px] tracking-[-1.3px] font-bold mt-2 mb-2.5; }
-  h2 { @apply text-xl font-bold mt-0 mb-3; }
-  label { @apply text-xs text-[#aab8c4] grid gap-1.5; }
-  input { @apply bg-[#0d151e] text-[#edf5f5] border border-[#344455] rounded-md p-2.5; }
-  button { @apply border-0 rounded-md bg-[#67d6bc] text-[#10241f] px-4 py-3 font-bold cursor-pointer disabled:opacity-50 disabled:cursor-default; }
-  table { @apply border-collapse w-full text-left text-[13px]; }
-  th { @apply text-[#8295a6] text-[11px] font-semibold border-b border-[#344252] px-2.5 py-[15px]; }
-  td { @apply px-2.5 py-[15px] border-b border-[#273442]; }
-}
+:root { font-family: Inter, "Segoe UI", sans-serif; color: #e7edf3; background: #0c1118; font-synthesis: none; }
+body { margin: 0; }
 .pulse { animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: .25; } }
-.small-value { font-size: 19px !important; margin-top: 20px !important; }
