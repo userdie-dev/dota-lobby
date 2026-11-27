@@ -28,10 +28,11 @@
         За этот поиск Steam вернул {{ state.diagnostics.received }} матчей, из них тренировочных лобби: {{ state.diagnostics.practice }}.
         <a v-if="state.summary" href="/api/download/history-diagnostics.json">Скачать данные для проверки</a>
       </p>
-      <template v-if="state.summary">
-        <MatchStats :summary="displaySummary" :partial="state.summary.status === 'partial' || (verified && unverifiedCount > 0)" />
-        <MatchResults :matches="filteredMatches" v-model:verified="verified" :busy="busy" :hasSummary="true"
-              :drawerVisible="drawerVisible" @select="openMatch" />
+      <p v-if="storageError" class="diagnostics">Не удалось сохранить матчи в браузере. Проверьте доступ к хранилищу.</p>
+      <template v-if="hasResults">
+        <MatchStats :summary="displaySummary" :partial="state.summary?.status !== 'complete' || (verified && unverifiedCount > 0)" />
+        <MatchResults :matches="filteredMatches" v-model:verified="verified" :busy="busy" :hasSummary="hasServerSummary" :hasMatches="hasResults"
+              :drawerVisible="drawerVisible" :verificationProgress="state.verificationProgress" @select="openMatch" />
       </template>
     </template>
     <MatchDrawer v-model:visible="drawerVisible" :match="selectedMatch" :details="selectedDetails" :loading="detailsLoading"
@@ -51,9 +52,12 @@ import MatchStats from './components/MatchStats.vue';
 import MatchResults from './components/MatchResults.vue';
 import MatchDrawer from './components/MatchDrawer.vue';
 import type { Match, MatchDetails } from './types';
+import { openMatchStore, type StoredMatch } from './match-store.mjs';
 
 interface State {
   status: string; message: string; authenticated: boolean; qr?: string; account?: {accountId: number; steamId: string; name: string | null; avatarUrl: string | null}; matches: Match[];
+  verifiedMatches?: Record<string, boolean>;
+  verificationProgress?: {checked: number; total: number; running: boolean};
   diagnostics?: { pages: number; received: number; practice: number; lobbyTypes: Record<string, number> };
   summary?: { account_id: string; status: string; practice_matches: number; wins: number; losses: number; unknown: number; winrate_percent: number | null };
 }
@@ -81,11 +85,61 @@ const detailError = ref('');
 const detailsCache = reactive(new Map<string, MatchDetails>());
 let detailQueue: Promise<void> = Promise.resolve();
 let drawerGeneration = 0;
-const sorted = computed(() => [...state.value.matches].sort((a,b) => (b.start_time ?? 0) - (a.start_time ?? 0)));
+const storedRecords = ref<StoredMatch[]>([]);
+const activeAccountId = ref<string | null>(null);
+const activeFromTime = ref<number | undefined>();
+const storageError = ref(false);
+const storePromise = openMatchStore().catch(() => null);
+let libraryTail: Promise<void> = Promise.resolve();
+let savedFingerprints = new Map<string, string>();
+const hasServerSummary = computed(() => !!state.value.summary && state.value.summary.account_id === activeAccountId.value);
+const hasResults = computed(() => hasServerSummary.value || storedRecords.value.length > 0);
+const sorted = computed(() => {
+  const matches = new Map(storedRecords.value.map(record => [record.match_id, record.match]));
+  if (hasServerSummary.value) for (const match of state.value.matches) matches.set(match.match_id, match);
+  return [...matches.values()].filter(match => activeFromTime.value === undefined || match.start_time === undefined || match.start_time >= activeFromTime.value)
+    .sort((a,b) => (b.start_time ?? 0) - (a.start_time ?? 0));
+});
+function syncLibrary(snapshot: State) {
+  const accountId = snapshot.authenticated && snapshot.account ? String(snapshot.account.accountId) : null;
+  if (!accountId) return;
+  const changed = accountId !== activeAccountId.value;
+  if (changed) {
+    activeAccountId.value = accountId;
+    storedRecords.value = [];
+    detailsCache.clear();
+    savedFingerprints = new Map();
+    activeFromTime.value = undefined;
+  }
+  const incoming = snapshot.summary?.account_id === accountId ? snapshot.matches : [];
+  const statuses = snapshot.summary?.account_id === accountId ? snapshot.verifiedMatches ?? {} : {};
+  libraryTail = libraryTail.then(async () => {
+    const store = await storePromise;
+    if (!store) throw new Error('IndexedDB недоступна');
+    if (activeAccountId.value !== accountId) return;
+    if (changed) {
+      const records = await store.read(accountId);
+      if (activeAccountId.value !== accountId) return;
+      storedRecords.value = records;
+      for (const record of records) if (record.details) detailsCache.set(record.match_id, record.details);
+    }
+    const updates = incoming.filter(match => savedFingerprints.get(match.match_id) !== JSON.stringify([match, statuses[match.match_id]]));
+    if (updates.length) {
+      await store.merge(accountId, updates, statuses);
+      if (activeAccountId.value !== accountId) return;
+      for (const match of updates) savedFingerprints.set(match.match_id, JSON.stringify([match, statuses[match.match_id]]));
+      storedRecords.value = await store.read(accountId);
+    }
+    storageError.value = false;
+  }).catch(() => { storageError.value = true; });
+}
 const matchChecks = computed<Record<string, boolean | null>>(() => {
-  const accountId = Number(state.value.summary?.account_id);
+  const accountId = Number(activeAccountId.value);
   const accountKnown = Number.isSafeInteger(accountId) && accountId > 0;
-  return Object.fromEntries(state.value.matches.map(match => {
+  const storedStatuses = new Map(storedRecords.value.map(record => [record.match_id, record.verified]));
+  return Object.fromEntries(sorted.value.map(match => {
+    const serverStatus = (hasServerSummary.value ? state.value.verifiedMatches?.[match.match_id] : undefined) ?? storedStatuses.get(match.match_id);
+    if (serverStatus !== undefined) return [match.match_id, serverStatus];
     const players = detailsCache.get(match.match_id)?.players ?? [];
     const found = accountKnown && players.some(player => player.account_id != null && player.account_id !== accountId && verifiedIds.has(player.account_id));
     const unknown = !accountKnown || !players.length || players.some(player => !player.account_id || player.account_id === 4294967295);
@@ -93,7 +147,7 @@ const matchChecks = computed<Record<string, boolean | null>>(() => {
   }));
 });
 const filteredMatches = computed(() => verified.value ? sorted.value.filter(match => matchChecks.value[match.match_id] === true) : sorted.value);
-const unverifiedCount = computed(() => state.value.matches.filter(match => matchChecks.value[match.match_id] == null).length);
+const unverifiedCount = computed(() => sorted.value.filter(match => matchChecks.value[match.match_id] == null).length);
 const displaySummary = computed(() => {
   const matches = filteredMatches.value;
   const wins = matches.filter(match => match.winner === true).length;
@@ -114,6 +168,16 @@ function getDetails(matchId: string): Promise<MatchDetails> {
       if (!response.ok) throw new Error('Данные матча недоступны');
       const result: MatchDetails = await response.json();
       detailsCache.set(matchId, result);
+      const accountId = activeAccountId.value;
+      if (accountId) {
+        await libraryTail;
+        try {
+          const store = await storePromise;
+          if (!store) throw new Error('IndexedDB недоступна');
+          await store.saveDetails(accountId, matchId, result);
+        }
+        catch { storageError.value = true; }
+      }
       return result;
     } finally {
       pendingDetails.value--;
@@ -159,6 +223,7 @@ async function findMatches() {
     const fromTime = fromDate.value ? getUnixTime(startOfDay(fromDate.value)) : undefined;
     const response = await fetch('/api/search', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fromTime})});
     if (!response.ok) throw new Error();
+    activeFromTime.value = fromTime;
     await refresh();
   } catch {
     state.value.message = 'Не удалось начать поиск матчей';
@@ -169,7 +234,9 @@ async function findMatches() {
 async function refresh() {
   const response = await fetch('/api/state');
   if (!response.ok) throw new Error();
-  state.value = await response.json();
+  const snapshot: State = await response.json();
+  state.value = snapshot;
+  syncLibrary(snapshot);
 }
 let timer: ReturnType<typeof setTimeout>;
 let closed = false;

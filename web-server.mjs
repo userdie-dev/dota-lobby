@@ -11,7 +11,9 @@ import {exportHistory, HistoryError} from './server-dist/export.js';
 import {clientToken} from './steam-auth.mjs';
 import {watchSteamConnection} from './steam-connection.mjs';
 import {loadSteamProfile} from './steam-profile.mjs';
-import {isVerifiedMatch} from './verified-matches.mjs';
+import {classifyMatch, isVerifiedMatch} from './verified-matches.mjs';
+import {openMatchDetailsCache} from './match-details-cache.mjs';
+import {preloadMatches} from './verification-preloader.mjs';
 import {createMatchesWorkbook} from './excel-export.mjs';
 
 const appDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -19,6 +21,7 @@ const appDirectory = path.dirname(fileURLToPath(import.meta.url));
 export async function startWebServer({port = 1420, dataDir = process.cwd(), staticDir = path.join(appDirectory, 'dist'), cli = false, autoAuthenticate = true} = {}) {
 const app = express();
 let origin, directory, active = false, detailsBusy = false, authenticating = false, needsSignIn = false, conflict = false, client, request;
+let detailsCache, detailsAccountId, verificationGeneration = 0, gcTail = Promise.resolve();
 const logonID = randomInt(1, 0x100000000);
 let state = {status: 'idle', message: 'Готово к подключению', authenticated: false, matches: []};
 app.use((req, res, next) => {
@@ -29,6 +32,57 @@ app.use((req, res, next) => {
   res.set({'Cache-Control':'no-store', 'Referrer-Policy':'same-origin', 'X-Frame-Options':'DENY'});
   next();
 });
+function queueGC(operation) {
+  const result = gcTail.then(operation);
+  gcTail = result.catch(() => {});
+  return result;
+}
+function updateVerifiedMatches() {
+  if (!detailsCache || !detailsAccountId) return;
+  const statuses = {};
+  for (const match of state.matches) {
+    const status = classifyMatch(detailsCache.get(match.match_id), detailsAccountId);
+    if (status !== null) statuses[match.match_id] = status;
+  }
+  state.verifiedMatches = statuses;
+}
+async function getMatchDetails(matchId, generation) {
+  const cached = detailsCache?.get(matchId);
+  if (cached) return cached;
+  if (!state.authenticated || !detailsCache) throw new Error('Steam unavailable');
+  return queueGC(async () => {
+    const existing = detailsCache?.get(matchId);
+    if (existing) return existing;
+    if (!state.authenticated || !detailsCache || (generation !== undefined && (generation !== verificationGeneration || active)))
+      throw new Error('Verification interrupted');
+    const result = await request.details(matchId);
+    if (!result.match || result.match.match_id !== matchId || !result.match.players?.length) {
+      const error = new Error('Match details unavailable');
+      error.code = 'MATCH_UNAVAILABLE';
+      throw error;
+    }
+    if (classifyMatch(result.match, detailsAccountId) !== null) {
+      try { await detailsCache.put(result.match); }
+      catch (error) { console.error('Не удалось сохранить состав матча:', error.message); }
+    }
+    return result.match;
+  });
+}
+async function preloadMatchDetails() {
+  if (!detailsCache || !state.authenticated || active || cli) return;
+  const generation = ++verificationGeneration;
+  await preloadMatches({
+    matches: [...state.matches],
+    load: id => getMatchDetails(id, generation),
+    isCached: id => Boolean(detailsCache?.get(id)),
+    isCurrent: () => generation === verificationGeneration && !active && state.authenticated,
+    pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+    onProgress(progress) {
+      updateVerifiedMatches();
+      state.verificationProgress = progress;
+    }
+  });
+}
 function finish(status, message) {
   delete state.qr;
   state.status = status;
@@ -64,6 +118,16 @@ async function authenticate() {
     current.logOn({refreshToken, logonID});
     await loggedOn;
     state.authenticated = true;
+    if (detailsAccountId && detailsAccountId !== current.steamID.accountid) {
+      verificationGeneration++;
+      detailsCache = undefined;
+      detailsAccountId = undefined;
+      directory = undefined;
+      state.matches = [];
+      delete state.summary;
+      delete state.verifiedMatches;
+      delete state.verificationProgress;
+    }
     loadSteamProfile(current, profile => { if (client === current && state.authenticated) state.account = profile; });
     state.status = 'ready';
     state.message = 'Steam подключён. Выберите дату и нажмите «Найти»';
@@ -71,6 +135,8 @@ async function authenticate() {
       onDisconnect() {
         if (client !== current) return;
         state.authenticated = false;
+        verificationGeneration++;
+        if (state.verificationProgress) state.verificationProgress.running = false;
         if (!active) {
           state.status = 'reconnecting';
           state.message = 'Связь со Steam прервана. Восстанавливаем подключение';
@@ -83,11 +149,14 @@ async function authenticate() {
         if (!active) {
           state.status = 'ready';
           state.message = 'Steam подключён. Выберите дату и нажмите «Найти»';
+          void preloadMatchDetails();
         }
       },
       onFatal(error) {
         if (client !== current) return;
         state.authenticated = false;
+        verificationGeneration++;
+        if (state.verificationProgress) state.verificationProgress.running = false;
         conflict = error.eresult === SteamUser.EResult.LoggedInElsewhere || error.eresult === SteamUser.EResult.LogonSessionReplaced;
         needsSignIn = !conflict;
         console.error('Ошибка подключения Steam:', error.eresult ?? error.message);
@@ -135,6 +204,9 @@ app.get('/confirm', (req, res) => {
 async function run(fromTime, verified = false) {
   if (active || !state.authenticated) return;
   active = true;
+  verificationGeneration++;
+  delete state.verificationProgress;
+  delete state.verifiedMatches;
   directory = undefined;
   state.status = 'running';
   state.message = 'Подключение к Dota 2 GC';
@@ -143,6 +215,10 @@ async function run(fromTime, verified = false) {
   delete state.diagnostics;
   try {
     const accountId = client.steamID.accountid;
+    if (!detailsCache || detailsAccountId !== accountId) {
+      detailsCache = await openMatchDetailsCache(dataDir, accountId);
+      detailsAccountId = accountId;
+    }
     directory = path.resolve(dataDir, 'export', String(accountId), ...(fromTime === undefined ? [] : ['from-' + fromTime]), ...(verified ? ['verified-others'] : []));
     state.status = 'running';
     state.message = 'Подключение к Dota 2 GC';
@@ -152,10 +228,10 @@ async function run(fromTime, verified = false) {
     const final = await exportHistory({accountId, dir:directory, fromTime, tryHeroHistory: true,
       verifyMatch: verified ? async match => {
         state.message = 'Проверка игроков матча ' + match.match_id;
-        return isVerifiedMatch(match.match_id, request.details, accountId);
+        return isVerifiedMatch(match.match_id, id => getMatchDetails(id).then(match => ({match})), accountId);
       } : undefined,
       request: async (cursor, heroId) => {
-        const page = await request(accountId, cursor, heroId);
+        const page = await queueGC(() => request(accountId, cursor, heroId));
         if (heroId !== undefined && page.matches.some(match => match.hero_id !== heroId))
           throw new HistoryError('Steam не применил фильтр героя; результат поиска нельзя считать достоверным');
         pages++;
@@ -171,7 +247,7 @@ async function run(fromTime, verified = false) {
         if (cli) console.log(state.message);
         return page;
       },
-      onSaved(summary, matches) { state.summary = summary; state.matches = matches; }
+      onSaved(summary, matches) { state.summary = summary; state.matches = matches; updateVerifiedMatches(); }
     });
     try {
       await writeFile(path.join(directory, 'history-diagnostics.json'), JSON.stringify({accountId, fromTime: fromTime ?? null, verified, pages:historyPages}, null, 2) + '\n', {mode:0o600});
@@ -184,6 +260,7 @@ async function run(fromTime, verified = false) {
         (final.status === 'partial' ? 'Промежуточный винрейт ' : 'Винрейт ') + final.winrate_percent.toFixed(2).replace('.', ',') + '%');
     }
     finish(final.status, final.reason ?? 'Выгрузка завершена');
+    if (!cli) void preloadMatchDetails();
   } catch {
     finish('error','Не удалось подтвердить сессию Steam или сохранить выгрузку');
   } finally {
@@ -206,9 +283,9 @@ app.get('/api/matches/:matchId', async (req, res) => {
   if (!state.authenticated || active || detailsBusy) return res.sendStatus(409);
   detailsBusy = true;
   try {
-    const details = await request.details(matchId);
-    if (!details.match || details.match.match_id !== matchId) return res.sendStatus(404);
-    res.json(details.match);
+    const details = await getMatchDetails(matchId);
+    updateVerifiedMatches();
+    res.json(details);
   } catch {
     res.sendStatus(503);
   } finally {
@@ -252,6 +329,7 @@ if (cli) {
 return {
   origin,
   close: () => new Promise((resolve, reject) => {
+    verificationGeneration++;
     client?.logOff();
     server.close(error => error ? reject(error) : resolve());
   })

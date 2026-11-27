@@ -4,10 +4,14 @@
       <div><p class="eyebrow">РЕЗУЛЬТАТЫ</p><h2>Найденные матчи</h2></div>
       <div class="actions flex-wrap items-center">
         <ToggleButton :modelValue="verified" @update:modelValue="emit('update:verified', Boolean($event))"
-          onLabel="Проверенные матчи" offLabel="Проверенные матчи" :disabled="busy || !hasSummary" aria-label="Проверенные матчи" />
+          onLabel="Проверенные матчи" offLabel="Проверенные матчи" :disabled="busy || !hasMatches" aria-label="Проверенные матчи" />
         <Button v-if="hasSummary" label="Экспорт" aria-haspopup="true" aria-controls="export-menu" @click="exportMenu?.toggle($event)" />
         <Menu id="export-menu" ref="exportMenu" :model="exportOptions" popup />
       </div>
+    </div>
+    <div v-if="verificationProgress?.running" class="flex items-center gap-2 text-sm text-[var(--text-color-secondary)]" role="status">
+      <ProgressSpinner style="width: 18px; height: 18px" strokeWidth="5" aria-label="Загружаем составы" />
+      Подготовка фильтра: {{ verificationProgress.checked }} / {{ verificationProgress.total }}
     </div>
     <div class="overflow-auto">
       <DataTable :value="pageMatches" v-model:selection="selection" dataKey="match_id" selectionMode="single"
@@ -21,7 +25,7 @@
         <Column header="Результат"><template #body="{data}">
           <span :class="data.winner == null ? 'unknown' : data.winner ? 'win' : 'loss'">{{ data.winner == null ? 'Неизвестно' : data.winner ? 'Победа' : 'Поражение' }}</span>
         </template></Column>
-        <template #empty>Пока нет найденных матчей</template>
+        <template #empty>{{ verified && verificationProgress?.running ? 'Подготовка списка…' : verified ? 'Нет подтверждённых матчей' : 'Пока нет найденных матчей' }}</template>
       </DataTable>
     </div>
     <Paginator v-if="matches.length > pageSize" v-model:first="first" :rows="pageSize" :totalRecords="matches.length"
@@ -37,10 +41,11 @@ import Paginator from 'primevue/paginator';
 import ToggleButton from 'primevue/togglebutton';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
+import ProgressSpinner from 'primevue/progressspinner';
 import HeroAvatar from './HeroAvatar.vue';
 import {duration, heroName} from '../hero';
 import type {Match} from '../types';
-const props = defineProps<{matches: Match[]; verified: boolean; busy: boolean; hasSummary: boolean; drawerVisible: boolean}>();
+const props = defineProps<{matches: Match[]; verified: boolean; busy: boolean; hasSummary: boolean; hasMatches: boolean; drawerVisible: boolean; verificationProgress?: {checked: number; total: number; running: boolean}}>();
 const emit = defineEmits<{(event: 'select', match: Match): void; (event: 'update:verified', value: boolean): void}>();
 const exportMenu = ref<InstanceType<typeof Menu> | null>(null);
 const exportOptions = [

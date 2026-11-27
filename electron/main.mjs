@@ -12,7 +12,7 @@ function isAppUrl(url) {
 }
 
 async function createWindow() {
-  localServer = await startWebServer({port: 0, dataDir: app.getPath('userData'), autoAuthenticate: !smokeTest});
+  localServer = await startWebServer({port: smokeTest ? 0 : 31420, dataDir: app.getPath('userData'), autoAuthenticate: !smokeTest});
   window = new BrowserWindow({
     width: 1280,
     height: 850,
