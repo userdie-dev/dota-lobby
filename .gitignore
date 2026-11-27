@@ -1,0 +1,6 @@
+﻿node_modules/
+dist/
+.npm-cache/
+src-tauri/target/
+lobby_matches.csv
+review/
