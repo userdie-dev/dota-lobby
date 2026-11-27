@@ -1,6 +1,7 @@
-﻿import {app, BrowserWindow, dialog, shell} from 'electron';
+﻿import {app, BrowserWindow, dialog, shell, safeStorage} from 'electron';
 import path from 'node:path';
 import {startWebServer} from '../web-server.mjs';
+import {createTokenStore} from '../steam-token-store.mjs';
 
 let window;
 let localServer;
@@ -12,7 +13,7 @@ function isAppUrl(url) {
 }
 
 async function createWindow() {
-  localServer = await startWebServer({port: smokeTest ? 0 : 31420, dataDir: app.getPath('userData'), autoAuthenticate: !smokeTest});
+  localServer = await startWebServer({port: smokeTest ? 0 : 31420, dataDir: app.getPath('userData'), tokenStore: createTokenStore(app.getPath('userData'), safeStorage), autoAuthenticate: !smokeTest});
   window = new BrowserWindow({
     width: 1280,
     height: 850,

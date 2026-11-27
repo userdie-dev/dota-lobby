@@ -18,7 +18,7 @@ import {createMatchesWorkbook} from './excel-export.mjs';
 
 const appDirectory = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startWebServer({port = 1420, dataDir = process.cwd(), staticDir = path.join(appDirectory, 'dist'), cli = false, autoAuthenticate = true} = {}) {
+export async function startWebServer({port = 1420, dataDir = process.cwd(), staticDir = path.join(appDirectory, 'dist'), cli = false, autoAuthenticate = true, tokenStore} = {}) {
 const app = express();
 let origin, directory, active = false, detailsBusy = false, authenticating = false, needsSignIn = false, conflict = false, client, request;
 let detailsCache, detailsAccountId, verificationGeneration = 0, gcTail = Promise.resolve();
@@ -107,9 +107,15 @@ async function authenticate() {
   current.on('accountInfo', name => {
     if (client === current && state.account) state.account.name = name;
   });
+  current.on('refreshToken', token => {
+    void tokenStore?.save(token).catch(error => console.error('Не удалось сохранить вход Steam:', error.message));
+  });
   request = gcSession(current);
+  let savedToken;
   try {
-    const refreshToken = await clientToken(qr => {
+    savedToken = await tokenStore?.load();
+    if (savedToken) state.message = 'Восстановление подключения к Steam';
+    const refreshToken = savedToken || await clientToken(qr => {
       state.qr = qr;
       state.message = 'Отсканируйте QR-код в мобильном Steam';
     });
@@ -118,6 +124,7 @@ async function authenticate() {
     current.logOn({refreshToken, logonID});
     await loggedOn;
     state.authenticated = true;
+    if (!savedToken) await tokenStore?.save(refreshToken).catch(error => console.error('Не удалось сохранить вход Steam:', error.message));
     if (detailsAccountId && detailsAccountId !== current.steamID.accountid) {
       verificationGeneration++;
       detailsCache = undefined;
@@ -170,6 +177,9 @@ async function authenticate() {
   } catch (error) {
     delete state.qr;
     state.authenticated = false;
+    if (savedToken && [SteamUser.EResult.InvalidPassword, SteamUser.EResult.Revoked, SteamUser.EResult.Expired].includes(error.eresult)) {
+      await tokenStore?.clear().catch(clearError => console.error('Не удалось удалить вход Steam:', clearError.message));
+    }
     conflict = error.eresult === SteamUser.EResult.LoggedInElsewhere || error.eresult === SteamUser.EResult.LogonSessionReplaced;
     state.status = conflict ? 'conflict' : 'error';
     state.message = conflict ? 'Steam завершил подключение из-за другой сессии. Закройте другие копии приложения и повторите вход.' : 'Не удалось подключиться к Steam. Повторяем попытку';
