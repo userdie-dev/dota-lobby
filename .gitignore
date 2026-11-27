@@ -1,6 +1,9 @@
 ﻿node_modules/
-dist/
+export/
 .npm-cache/
-src-tauri/target/
-lobby_matches.csv
-review/
+.pnpm-store/
+.corepack/
+.local/
+
+dist/
+server-dist/

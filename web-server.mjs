@@ -1,0 +1,236 @@
+import express from 'express';
+import {once} from 'node:events';
+import {randomInt} from 'node:crypto';
+import path from 'node:path';
+import {writeFile} from 'node:fs/promises';
+import SteamUser from 'steam-user';
+import open from 'open';
+import {gcSession} from './gc-session.mjs';
+import {exportHistory, HistoryError} from './server-dist/export.js';
+import {clientToken} from './steam-auth.mjs';
+import {watchSteamConnection} from './steam-connection.mjs';
+import {isVerifiedMatch} from './verified-matches.mjs';
+import {createMatchesWorkbook} from './excel-export.mjs';
+
+const cli = process.argv.includes('--cli');
+const app = express();
+let origin, directory, active = false, detailsBusy = false, authenticating = false, needsSignIn = false, conflict = false, client, request;
+const logonID = randomInt(1, 0x100000000);
+let state = {status: 'idle', message: 'Готово к подключению', authenticated: false, matches: []};
+app.use((req, res, next) => {
+  const host = req.headers.host;
+  const port = server.address().port;
+  if (!['localhost:' + port, '127.0.0.1:' + port].includes(host)) return res.sendStatus(403);
+  if (req.method === 'POST' && req.headers.origin !== 'http://' + host) return res.sendStatus(403);
+  res.set({'Cache-Control':'no-store', 'Referrer-Policy':'same-origin', 'X-Frame-Options':'DENY'});
+  next();
+});
+function finish(status, message) {
+  delete state.qr;
+  state.status = status;
+  state.message = message;
+  active = false;
+  if (cli) {
+    console.log(message);
+    process.exitCode = status === 'complete' ? 0 : status === 'partial' ? 2 : 1;
+    server.close();
+  }
+}
+async function authenticate() {
+  if (authenticating || state.authenticated || active) return;
+  authenticating = true;
+  needsSignIn = false;
+  conflict = false;
+  state.status = 'login';
+  state.message = 'Получение QR-кода для подключения к Steam';
+  const current = new SteamUser({dataDirectory:null, enablePicsCache:false, autoRelogin:true});
+  client = current;
+  request = gcSession(current);
+  try {
+    const refreshToken = await clientToken(qr => {
+      state.qr = qr;
+      state.message = 'Отсканируйте QR-код в мобильном Steam';
+    });
+    delete state.qr;
+    const loggedOn = once(current, 'loggedOn', {signal:AbortSignal.timeout(90000)});
+    current.logOn({refreshToken, logonID});
+    await loggedOn;
+    state.authenticated = true;
+    state.status = 'ready';
+    state.message = 'Steam подключён. Выберите дату и нажмите «Найти»';
+    watchSteamConnection(current, {
+      onDisconnect() {
+        if (client !== current) return;
+        state.authenticated = false;
+        if (!active) {
+          state.status = 'reconnecting';
+          state.message = 'Связь со Steam прервана. Восстанавливаем подключение';
+        }
+      },
+      onReconnect() {
+        if (client !== current) return;
+        state.authenticated = true;
+        if (!active) {
+          state.status = 'ready';
+          state.message = 'Steam подключён. Выберите дату и нажмите «Найти»';
+        }
+      },
+      onFatal(error) {
+        if (client !== current) return;
+        state.authenticated = false;
+        conflict = error.eresult === SteamUser.EResult.LoggedInElsewhere || error.eresult === SteamUser.EResult.LogonSessionReplaced;
+        needsSignIn = !conflict;
+        console.error('Ошибка подключения Steam:', error.eresult ?? error.message);
+        if (conflict) {
+          state.status = 'conflict';
+          state.message = 'Steam завершил подключение из-за другой сессии. Закройте другие копии приложения и повторите вход.';
+        } else if (!active && !cli) setTimeout(() => void authenticate(), 3000);
+      }
+    });
+    if (cli) void run();
+  } catch (error) {
+    delete state.qr;
+    state.authenticated = false;
+    conflict = error.eresult === SteamUser.EResult.LoggedInElsewhere || error.eresult === SteamUser.EResult.LogonSessionReplaced;
+    state.status = conflict ? 'conflict' : 'error';
+    state.message = conflict ? 'Steam завершил подключение из-за другой сессии. Закройте другие копии приложения и повторите вход.' : 'Не удалось подключиться к Steam. Повторяем попытку';
+    console.error('Ошибка подключения Steam:', error.eresult ?? error.message);
+    current.logOff();
+    if (cli) return finish('error', state.message);
+    if (!conflict) setTimeout(() => void authenticate(), 3000);
+  } finally {
+    authenticating = false;
+  }
+}
+app.use(express.json());
+app.post('/auth/retry', (req, res) => {
+  if (!conflict || active || authenticating) return res.sendStatus(409);
+  void authenticate();
+  res.sendStatus(202);
+});
+app.post('/api/search', (req, res) => {
+  const fromTime = req.body?.fromTime;
+  const verified = req.body?.verified ?? false;
+  if (typeof verified !== 'boolean') return res.sendStatus(400);
+  if (fromTime !== undefined && (!Number.isSafeInteger(fromTime) || fromTime < 0 || fromTime > 253402300799)) return res.sendStatus(400);
+  if (!state.authenticated || active || detailsBusy) return res.sendStatus(409);
+  void run(fromTime, verified);
+  res.sendStatus(202);
+});
+app.get('/confirm', (req, res) => {
+  if (state.qr) return res.type('html').send('<meta charset="utf-8"><title>Steam Guard</title><h1>Подключение к Dota 2</h1><p>Закройте Dota 2 и не запускайте её до завершения поиска.</p><p>Отсканируйте QR-код в мобильном Steam и подтвердите вход в аккаунт.</p><img alt="QR-код Steam Guard" src="' + state.qr + '">');
+  if (state.status === 'login') res.set('Refresh','2');
+  res.type('text').send(state.message);
+});
+async function run(fromTime, verified = false) {
+  if (active || !state.authenticated) return;
+  active = true;
+  directory = undefined;
+  state.status = 'running';
+  state.message = 'Подключение к Dota 2 GC';
+  state.matches = [];
+  delete state.summary;
+  delete state.diagnostics;
+  try {
+    const accountId = client.steamID.accountid;
+    directory = path.resolve('export', String(accountId), ...(fromTime === undefined ? [] : ['from-' + fromTime]), ...(verified ? ['verified-others'] : []));
+    state.status = 'running';
+    state.message = 'Подключение к Dota 2 GC';
+    let pages = 0;
+    const received = new Map();
+    const historyPages = [];
+    const final = await exportHistory({accountId, dir:directory, fromTime, tryHeroHistory: true,
+      verifyMatch: verified ? async match => {
+        state.message = 'Проверка игроков матча ' + match.match_id;
+        return isVerifiedMatch(match.match_id, request.details, accountId);
+      } : undefined,
+      request: async (cursor, heroId) => {
+        const page = await request(accountId, cursor, heroId);
+        if (heroId !== undefined && page.matches.some(match => match.hero_id !== heroId))
+          throw new HistoryError('Steam не применил фильтр героя; результат поиска нельзя считать достоверным');
+        pages++;
+        historyPages.push({cursor, heroId: heroId ?? null, matches:page.matches});
+        for (const match of page.matches) received.set(match.match_id, match);
+        const lobbyTypes = {};
+        for (const match of received.values()) {
+          const type = match.lobby_type === undefined ? 'unknown' : String(match.lobby_type);
+          lobbyTypes[type] = (lobbyTypes[type] ?? 0) + 1;
+        }
+        state.diagnostics = {pages, received:received.size, practice:lobbyTypes['1'] ?? 0, lobbyTypes};
+        state.message = heroId === undefined ? 'Получено страниц: ' + pages : 'Дополнительный поиск по героям · ID ' + heroId + ' · страниц: ' + pages;
+        if (cli) console.log(state.message);
+        return page;
+      },
+      onSaved(summary, matches) { state.summary = summary; state.matches = matches; }
+    });
+    try {
+      await writeFile(path.join(directory, 'history-diagnostics.json'), JSON.stringify({accountId, fromTime: fromTime ?? null, verified, pages:historyPages}, null, 2) + '\n', {mode:0o600});
+    } catch (error) {
+      console.error('Не удалось сохранить диагностику истории:', error.message);
+    }
+    if (cli) {
+      console.log(directory, final);
+      console.log(final.winrate_percent === null ? 'Нет матчей с известным исходом' :
+        (final.status === 'partial' ? 'Промежуточный винрейт ' : 'Винрейт ') + final.winrate_percent.toFixed(2).replace('.', ',') + '%');
+    }
+    finish(final.status, final.reason ?? 'Выгрузка завершена');
+  } catch {
+    finish('error','Не удалось подтвердить сессию Steam или сохранить выгрузку');
+  } finally {
+    if (cli) client.logOff();
+    else if (conflict) {
+      state.status = 'conflict';
+      state.message = 'Steam завершил подключение из-за другой сессии. Закройте другие копии приложения и повторите вход.';
+    }
+    else if (!state.authenticated && needsSignIn) setTimeout(() => void authenticate(), 3000);
+    else if (!state.authenticated) {
+      state.status = 'reconnecting';
+      state.message = 'Связь со Steam прервана. Восстанавливаем подключение';
+    }
+  }
+}
+app.get('/api/state', (req, res) => res.json(state));
+app.get('/api/matches/:matchId', async (req, res) => {
+  const matchId = req.params.matchId;
+  if (!state.matches.some(match => match.match_id === matchId)) return res.sendStatus(404);
+  if (!state.authenticated || active || detailsBusy) return res.sendStatus(409);
+  detailsBusy = true;
+  try {
+    const details = await request.details(matchId);
+    if (!details.match || details.match.match_id !== matchId) return res.sendStatus(404);
+    res.json(details.match);
+  } catch {
+    res.sendStatus(503);
+  } finally {
+    detailsBusy = false;
+  }
+});
+app.get('/api/download/matches.json', (req, res) => {
+  if (!directory || !state.summary) return res.sendStatus(404);
+  res.attachment('matches.json').json({summary: state.summary, matches: state.matches});
+});
+app.get('/api/download/matches.xlsx', async (req, res) => {
+  if (!directory || !state.summary) return res.sendStatus(404);
+  try {
+    const workbook = await createMatchesWorkbook(state.matches);
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.attachment('matches.xlsx');
+    res.send(Buffer.from(workbook));
+  } catch {
+    res.sendStatus(500);
+  }
+});
+app.get('/api/download/:file', (req, res) => {
+  if (!directory || !state.summary || !['summary.json','matches.csv','history-diagnostics.json'].includes(req.params.file)) return res.sendStatus(404);
+  res.download(path.join(directory, req.params.file));
+});
+app.use(express.static(path.resolve('dist')));
+app.use((error, req, res, next) => res.sendStatus(error.status ?? 500));
+const server = app.listen(cli ? 0 : 1420, '127.0.0.1', async () => {
+  origin = 'http://127.0.0.1:' + server.address().port;
+  void authenticate();
+  if (!cli) return console.log(origin);
+  const url = origin + '/confirm';
+  console.log('Открывается страница с QR-кодом. Если браузер не открылся, перейдите по ссылке:', url);
+  try { await open(url); } catch { /* The link is also available in the terminal. */ }
+});
