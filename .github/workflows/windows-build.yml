@@ -3,7 +3,6 @@ name: Windows build
 on:
   push:
     branches: ['**']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -30,15 +29,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Validate release version
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
-            throw "Tag $env:GITHUB_REF_NAME does not match package.json version v$version"
-          }
 
       - name: Test
         run: pnpm test
@@ -69,9 +59,12 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: build-${{ github.sha }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.sha }}
           files: release/*.exe
           fail_on_unmatched_files: true
           generate_release_notes: true
