@@ -70,6 +70,7 @@ export function gcSession(client) {
       throw error;
     }
   }
+  history.cancelPending = () => pending?.reject(new HistoryError('Request cancelled'));
   history.details = async matchId => {
     await ensureReady();
     const id = ++serial;

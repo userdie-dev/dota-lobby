@@ -55,3 +55,10 @@ test('unknown player details keep the page resumable and never add the unchecked
     assert.deepEqual(calls, [null, null, '9']);
   } finally { await rm(dir, {recursive:true, force:true}); }
 });
+
+test('only matches with exactly ten players qualify', async () => {
+  const {hasTenPlayers} = await import('../verified-matches.mjs');
+  for (const count of [0, 2, 4, 9, 11]) assert.equal(hasTenPlayers({players: Array(count).fill({})}), false);
+  assert.equal(hasTenPlayers({players: Array(10).fill({})}), true);
+  assert.equal(hasTenPlayers(undefined), false);
+});

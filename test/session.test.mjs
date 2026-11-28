@@ -42,3 +42,15 @@ test('GC handshake, pagination fields and request correlation', async () => {
   assert.equal(Object.hasOwn(requests[0],'start_at_match_id'), false);
   assert.equal(requests[1].start_at_match_id,'18446744073709551615');
 });
+
+test('pending match detail requests can be cancelled promptly', async () => {
+  const client = new EventEmitter();
+  client.sendToGC = (app, type) => {
+    if (type === 4006) client.emit('receivedFromGC', app, 4004, Buffer.alloc(0));
+  };
+  const request = gcSession(client);
+  const pending = request.details('123');
+  await new Promise(resolve => setImmediate(resolve));
+  request.cancelPending();
+  await assert.rejects(pending, /cancelled/);
+});

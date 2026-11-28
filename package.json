@@ -50,7 +50,7 @@
   "author": "Dota Lobby",
   "build": {
     "appId": "dev.userdie.dotalobby",
-    "productName": "Dota Lobby",
+    "productName": "История лобби",
     "directories": {
       "output": "release"
     },

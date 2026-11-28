@@ -3,7 +3,7 @@ import {once} from 'node:events';
 import {randomInt} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {writeFile} from 'node:fs/promises';
+import {writeFile, rm} from 'node:fs/promises';
 import SteamUser from 'steam-user';
 import open from 'open';
 import {gcSession} from './gc-session.mjs';
@@ -11,7 +11,7 @@ import {exportHistory, HistoryError} from './server-dist/export.js';
 import {clientToken} from './steam-auth.mjs';
 import {watchSteamConnection} from './steam-connection.mjs';
 import {loadSteamProfile} from './steam-profile.mjs';
-import {classifyMatch, isVerifiedMatch} from './verified-matches.mjs';
+import {classifyMatch, isVerifiedMatch, hasTenPlayers} from './verified-matches.mjs';
 import {openMatchDetailsCache} from './match-details-cache.mjs';
 import {preloadMatches} from './verification-preloader.mjs';
 import {createMatchesWorkbook} from './excel-export.mjs';
@@ -40,11 +40,15 @@ function queueGC(operation) {
 function updateVerifiedMatches() {
   if (!detailsCache || !detailsAccountId) return;
   const statuses = {};
+  const playerCounts = {};
   for (const match of state.matches) {
-    const status = classifyMatch(detailsCache.get(match.match_id), detailsAccountId);
+    const details = detailsCache.get(match.match_id);
+    if (details?.players) playerCounts[match.match_id] = details.players.length;
+    const status = classifyMatch(details, detailsAccountId);
     if (status !== null) statuses[match.match_id] = status;
   }
   state.verifiedMatches = statuses;
+  state.playerCounts = playerCounts;
 }
 async function getMatchDetails(matchId, generation) {
   const cached = detailsCache?.get(matchId);
@@ -55,7 +59,9 @@ async function getMatchDetails(matchId, generation) {
     if (existing) return existing;
     if (!state.authenticated || !detailsCache || (generation !== undefined && (generation !== verificationGeneration || active)))
       throw new Error('Verification interrupted');
+    const requestGeneration = verificationGeneration;
     const result = await request.details(matchId);
+    if (requestGeneration !== verificationGeneration) throw new Error('Verification interrupted');
     if (!result.match || result.match.match_id !== matchId || !result.match.players?.length) {
       const error = new Error('Match details unavailable');
       error.code = 'MATCH_UNAVAILABLE';
@@ -133,6 +139,7 @@ async function authenticate() {
       state.matches = [];
       delete state.summary;
       delete state.verifiedMatches;
+      delete state.playerCounts;
       delete state.verificationProgress;
     }
     loadSteamProfile(current, profile => { if (client === current && state.authenticated) state.account = profile; });
@@ -206,6 +213,32 @@ app.post('/api/search', (req, res) => {
   void run(fromTime, verified);
   res.sendStatus(202);
 });
+app.post('/api/clear', async (req, res) => {
+  const accountId = detailsAccountId ?? client?.steamID?.accountid;
+  if (!Number.isSafeInteger(accountId) || accountId <= 0 || active) return res.sendStatus(409);
+  active = true;
+  verificationGeneration++;
+  request?.cancelPending();
+  try {
+    await queueGC(async () => {});
+    await rm(path.resolve(dataDir, 'export', String(accountId)), {recursive: true, force: true, maxRetries: 3, retryDelay: 100});
+    detailsCache = undefined;
+    detailsAccountId = undefined;
+    directory = undefined;
+    state.matches = [];
+    delete state.summary;
+    delete state.diagnostics;
+    delete state.verifiedMatches;
+    delete state.playerCounts;
+    delete state.verificationProgress;
+    if (state.authenticated) state.status = 'ready';
+    state.message = 'История очищена';
+    res.sendStatus(204);
+  } catch (error) {
+    console.error('Failed to clear match history:', error);
+    res.sendStatus(500);
+  } finally { active = false; }
+});
 app.get('/confirm', (req, res) => {
   if (state.qr) return res.type('html').send('<meta charset="utf-8"><title>Steam Guard</title><h1>Подключение к Dota 2</h1><p>Закройте Dota 2 и не запускайте её до завершения поиска.</p><p>Отсканируйте QR-код в мобильном Steam и подтвердите вход в аккаунт.</p><img alt="QR-код Steam Guard" src="' + state.qr + '">');
   if (state.status === 'login') res.set('Refresh','2');
@@ -217,6 +250,7 @@ async function run(fromTime, verified = false) {
   verificationGeneration++;
   delete state.verificationProgress;
   delete state.verifiedMatches;
+  delete state.playerCounts;
   directory = undefined;
   state.status = 'running';
   state.message = 'Подключение к Dota 2 GC';
@@ -237,8 +271,8 @@ async function run(fromTime, verified = false) {
     const historyPages = [];
     const final = await exportHistory({accountId, dir:directory, fromTime, tryHeroHistory: true,
       verifyMatch: verified ? async match => {
-        state.message = 'Проверка игроков матча ' + match.match_id;
-        return isVerifiedMatch(match.match_id, id => getMatchDetails(id).then(match => ({match})), accountId);
+        const details = await getMatchDetails(match.match_id);
+        return hasTenPlayers(details) && await isVerifiedMatch(match.match_id, async () => ({match: details}), accountId);
       } : undefined,
       request: async (cursor, heroId) => {
         const page = await queueGC(() => request(accountId, cursor, heroId));

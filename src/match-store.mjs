@@ -11,6 +11,15 @@ export async function openMatchStore(name = 'dota-lobby-history') {
     async read(accountId) {
       return db.getAllFromIndex('matches', 'accountId', String(accountId));
     },
+    async clear(accountId) {
+      const tx = db.transaction('matches', 'readwrite');
+      let cursor = await tx.store.index('accountId').openCursor(String(accountId));
+      while (cursor) {
+        await cursor.delete();
+        cursor = await cursor.continue();
+      }
+      await tx.done;
+    },
     async merge(accountId, matches, statuses = {}) {
       const id = String(accountId);
       const tx = db.transaction('matches', 'readwrite');

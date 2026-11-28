@@ -5,8 +5,18 @@
       <div class="actions flex-wrap items-center">
         <ToggleButton :modelValue="verified" @update:modelValue="emit('update:verified', Boolean($event))"
           onLabel="Проверенные матчи" offLabel="Проверенные матчи" :disabled="busy || !hasMatches" aria-label="Проверенные матчи" />
-        <Button v-if="hasSummary" label="Экспорт" aria-haspopup="true" aria-controls="export-menu" @click="exportMenu?.toggle($event)" />
-        <Menu id="export-menu" ref="exportMenu" :model="exportOptions" popup />
+        <Button v-if="hasSummary" label="Скачать" aria-haspopup="true" aria-controls="export-menu" @click="exportMenu?.toggle($event)" />
+        <Button type="button" label="Очистить" severity="danger" outlined :disabled="busy" @click="emit('clear')" />
+        <Menu id="export-menu" ref="exportMenu" :model="exportOptions" class="export-menu" popup>
+          <template #start><div class="export-menu-heading">Скачать как</div></template>
+          <template #item="{ item, props: itemProps }">
+            <a v-bind="itemProps.action" class="export-menu-action">
+              <span class="export-menu-icon" aria-hidden="true">{{ item.extension }}</span>
+              <span class="export-menu-text"><span class="export-menu-label">{{ item.label }}</span><span class="export-menu-description">{{ item.description }}</span></span>
+              <span class="export-menu-arrow">Скачать</span>
+            </a>
+          </template>
+        </Menu>
       </div>
     </div>
     <div v-if="verificationProgress?.running" class="flex items-center gap-2 text-sm text-[var(--text-color-secondary)]" role="status">
@@ -46,12 +56,12 @@ import HeroAvatar from './HeroAvatar.vue';
 import {duration, heroName} from '../hero';
 import type {Match} from '../types';
 const props = defineProps<{matches: Match[]; verified: boolean; busy: boolean; hasSummary: boolean; hasMatches: boolean; drawerVisible: boolean; verificationProgress?: {checked: number; total: number; running: boolean}}>();
-const emit = defineEmits<{(event: 'select', match: Match): void; (event: 'update:verified', value: boolean): void}>();
+const emit = defineEmits<{(event: 'select', match: Match): void; (event: 'clear'): void; (event: 'update:verified', value: boolean): void}>();
 const exportMenu = ref<InstanceType<typeof Menu> | null>(null);
 const exportOptions = [
-  {label: 'Excel', command: () => { window.location.href = '/api/download/matches.xlsx'; }},
-  {label: 'JSON', command: () => { window.location.href = '/api/download/matches.json'; }},
-  {label: 'CSV', command: () => { window.location.href = '/api/download/matches.csv'; }}
+  {label: 'Excel', extension: 'XLS', description: 'Таблица с форматированием', command: () => { window.location.href = '/api/download/matches.xlsx'; }},
+  {label: 'JSON', extension: '{ }', description: 'Структурированные данные', command: () => { window.location.href = '/api/download/matches.json'; }},
+  {label: 'CSV', extension: 'CSV', description: 'Универсальная таблица', command: () => { window.location.href = '/api/download/matches.csv'; }}
 ];
 const first = ref(0);
 const pageSize = 20;

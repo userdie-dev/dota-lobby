@@ -17,6 +17,7 @@
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 :root {
+  scrollbar-gutter: stable;
   font-family: 'Inter var', sans-serif;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   font-variation-settings: normal;
@@ -288,3 +289,52 @@ h2 {
 
 .diagnostics { color: var(--text-color-secondary); font-size: 13px; line-height: 1.5; }
 .diagnostics a { color: var(--primary-color); margin-left: 6px; }
+
+.export-menu.p-menu {
+  min-width: 260px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: #1b2534;
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.4);
+}
+.export-menu-heading {
+  padding: 8px 10px 10px;
+  color: var(--text-color-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.export-menu .export-menu-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 9px;
+  color: var(--text-color);
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+.export-menu .p-menu-item:not(.p-disabled) > .p-menu-item-content:hover,
+.export-menu .p-menu-item.p-focus > .p-menu-item-content { background: transparent; }
+.export-menu .export-menu-action:hover,
+.export-menu .p-menu-item.p-focus .export-menu-action { background: rgba(34, 211, 238, 0.1); }
+.export-menu-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 1px solid rgba(34, 211, 238, 0.18);
+  border-radius: 9px;
+  background: rgba(34, 211, 238, 0.08);
+  color: #67e8f9;
+  font-size: 10px;
+  font-weight: 700;
+}
+.export-menu-text { display: flex; flex: 1; flex-direction: column; gap: 3px; }
+.export-menu-label { font-size: 14px; font-weight: 600; }
+.export-menu-description { color: var(--text-color-secondary); font-size: 12px; }
+.export-menu-arrow { color: #67e8f9; font-size: 12px; font-weight: 600; }

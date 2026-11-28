@@ -1,6 +1,6 @@
 <template>
   <Dialog :visible="visible" @update:visible="emit('update:visible', $event)" header="Аккаунт Steam"
-    position="topright" modal :draggable="false" class="!m-4 !w-[min(24rem,calc(100vw-2rem))]">
+    position="topright" modal dismissableMask :draggable="false" class="!m-4 !w-[min(24rem,calc(100vw-2rem))]">
     <div class="flex flex-col items-center gap-4 text-center">
       <template v-if="authenticated">
         <img v-if="account?.avatarUrl" :src="account.avatarUrl" alt="" class="h-16 w-16 rounded-full object-cover" @error="hideAvatar" />

@@ -21,3 +21,7 @@ export async function isVerifiedMatch(matchId, requestDetails, currentAccountId)
   if (status === null) throw new HistoryError('Не все игроки матча ' + matchId + ' доступны для проверки');
   return status;
 }
+
+export function hasTenPlayers(details) {
+  return details?.players?.length === 10;
+}

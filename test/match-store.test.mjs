@@ -18,5 +18,8 @@ test('browser storage merges matches and verified results without mixing account
     assert.equal((await db.read('200'))[0].match.hero_id, 1);
     await db.saveDetails('100', '2', {match_id:'2', players:[{account_id:123}]});
     assert.equal((await db.read('100')).find(record => record.match_id === '2').details.players[0].account_id, 123);
+    await db.clear('100');
+    assert.deepEqual(await db.read('100'), []);
+    assert.equal((await db.read('200')).length, 1);
   } finally { db.close(); }
 });

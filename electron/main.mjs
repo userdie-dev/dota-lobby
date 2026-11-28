@@ -21,7 +21,7 @@ async function createWindow() {
     minHeight: 560,
     show: false,
     backgroundColor: '#111827',
-    title: 'Dota Lobby',
+    title: 'История лобби',
     webPreferences: {nodeIntegration: false, contextIsolation: true, sandbox: true}
   });
   if (!smokeTest) window.once('ready-to-show', () => window.show());

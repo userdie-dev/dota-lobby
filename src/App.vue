@@ -2,8 +2,7 @@
   <main class="container">
     <header class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1>История тренировок</h1>
-        <p class="subtitle">Выгрузите матчи в лобби и узнайте свой винрейт.</p>
+        <h1>История лобби</h1>
       </div>
       <button type="button" class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[var(--surface-card)] px-4 py-2.5 text-sm text-[var(--text-color)] transition-colors hover:bg-[var(--surface-100)]"
         aria-haspopup="dialog" @click="accountDialog = true">
@@ -28,11 +27,12 @@
         За этот поиск Steam вернул {{ state.diagnostics.received }} матчей, из них тренировочных лобби: {{ state.diagnostics.practice }}.
         <a v-if="state.summary" href="/api/download/history-diagnostics.json">Скачать данные для проверки</a>
       </p>
+      <p v-if="clearError" class="diagnostics" role="alert">Не удалось очистить историю. Повторите попытку.</p>
       <p v-if="storageError" class="diagnostics">Не удалось сохранить матчи в браузере. Проверьте доступ к хранилищу.</p>
       <template v-if="hasResults">
         <MatchStats :summary="displaySummary" :partial="state.summary?.status !== 'complete' || (verified && unverifiedCount > 0)" />
         <MatchResults :matches="filteredMatches" v-model:verified="verified" :busy="busy" :hasSummary="hasServerSummary" :hasMatches="hasResults"
-              :drawerVisible="drawerVisible" :verificationProgress="state.verificationProgress" @select="openMatch" />
+              :drawerVisible="drawerVisible" :verificationProgress="state.verificationProgress" @select="openMatch" @clear="clearMatches" />
       </template>
     </template>
     <MatchDrawer v-model:visible="drawerVisible" :match="selectedMatch" :details="selectedDetails" :loading="detailsLoading"
@@ -57,6 +57,7 @@ import { openMatchStore, type StoredMatch } from './match-store.mjs';
 interface State {
   status: string; message: string; authenticated: boolean; qr?: string; account?: {accountId: number; steamId: string; name: string | null; avatarUrl: string | null}; matches: Match[];
   verifiedMatches?: Record<string, boolean>;
+  playerCounts?: Record<string, number>;
   verificationProgress?: {checked: number; total: number; running: boolean};
   diagnostics?: { pages: number; received: number; practice: number; lobbyTypes: Record<string, number> };
   summary?: { account_id: string; status: string; practice_matches: number; wins: number; losses: number; unknown: number; winrate_percent: number | null };
@@ -71,9 +72,10 @@ watch(() => state.value.authenticated, (authenticated, previous) => {
   else if (previous) accountDialog.value = true;
 });
 const searchStarting = ref(false);
+const clearing = ref(false);
 const fromDate = ref<Date | null>(null);
 const verified = ref(false);
-const busy = computed(() => searchStarting.value || state.value.status === 'running');
+const busy = computed(() => clearing.value || searchStarting.value || state.value.status === 'running');
 const verifiedIds = new Set(verifiedPlayers);
 const selectedMatch = ref<Match | null>(null);
 const drawerVisible = ref(false);
@@ -89,18 +91,21 @@ const storedRecords = ref<StoredMatch[]>([]);
 const activeAccountId = ref<string | null>(null);
 const activeFromTime = ref<number | undefined>();
 const storageError = ref(false);
+const clearError = ref(false);
 const storePromise = openMatchStore().catch(() => null);
 let libraryTail: Promise<void> = Promise.resolve();
+let stateGeneration = 0;
 let savedFingerprints = new Map<string, string>();
 const hasServerSummary = computed(() => !!state.value.summary && state.value.summary.account_id === activeAccountId.value);
 const hasResults = computed(() => hasServerSummary.value || storedRecords.value.length > 0);
 const sorted = computed(() => {
   const matches = new Map(storedRecords.value.map(record => [record.match_id, record.match]));
   if (hasServerSummary.value) for (const match of state.value.matches) matches.set(match.match_id, match);
-  return [...matches.values()].filter(match => activeFromTime.value === undefined || match.start_time === undefined || match.start_time >= activeFromTime.value)
+  return [...matches.values()].filter(match => (activeFromTime.value === undefined || match.start_time === undefined || match.start_time >= activeFromTime.value))
     .sort((a,b) => (b.start_time ?? 0) - (a.start_time ?? 0));
 });
 function syncLibrary(snapshot: State) {
+  if (clearing.value) return;
   const accountId = snapshot.authenticated && snapshot.account ? String(snapshot.account.accountId) : null;
   if (!accountId) return;
   const changed = accountId !== activeAccountId.value;
@@ -146,8 +151,8 @@ const matchChecks = computed<Record<string, boolean | null>>(() => {
     return [match.match_id, found ? true : unknown ? null : false];
   }));
 });
-const filteredMatches = computed(() => verified.value ? sorted.value.filter(match => matchChecks.value[match.match_id] === true) : sorted.value);
-const unverifiedCount = computed(() => sorted.value.filter(match => matchChecks.value[match.match_id] == null).length);
+const filteredMatches = computed(() => verified.value ? sorted.value.filter(match => matchChecks.value[match.match_id] === true && (detailsCache.get(match.match_id)?.players?.length ?? state.value.playerCounts?.[match.match_id]) === 10) : sorted.value);
+const unverifiedCount = computed(() => sorted.value.filter(match => matchChecks.value[match.match_id] == null || (matchChecks.value[match.match_id] === true && (detailsCache.get(match.match_id)?.players?.length ?? state.value.playerCounts?.[match.match_id]) == null)).length);
 const displaySummary = computed(() => {
   const matches = filteredMatches.value;
   const wins = matches.filter(match => match.winner === true).length;
@@ -159,7 +164,9 @@ function hideAccountAvatar(event: Event) { (event.target as HTMLImageElement).st
 function getDetails(matchId: string): Promise<MatchDetails> {
   const cached = detailsCache.get(matchId);
   if (cached) return Promise.resolve(cached);
+  const generation = stateGeneration;
   const task = detailQueue.then(async () => {
+    if (generation !== stateGeneration) throw new Error('Request cancelled');
     const existing = detailsCache.get(matchId);
     if (existing) return existing;
     pendingDetails.value++;
@@ -167,6 +174,7 @@ function getDetails(matchId: string): Promise<MatchDetails> {
       const response = await fetch('/api/matches/' + encodeURIComponent(matchId));
       if (!response.ok) throw new Error('Данные матча недоступны');
       const result: MatchDetails = await response.json();
+      if (generation !== stateGeneration) throw new Error('Request cancelled');
       detailsCache.set(matchId, result);
       const accountId = activeAccountId.value;
       if (accountId) {
@@ -216,6 +224,35 @@ async function retrySignIn() {
     state.value.message = 'Не удалось повторить вход в Steam';
   }
 }
+async function clearMatches() {
+  const accountId = activeAccountId.value;
+  if (!accountId || clearing.value) return;
+  clearing.value = true;
+  clearError.value = false;
+  stateGeneration++;
+  try {
+    await libraryTail;
+    const store = await storePromise;
+    if (!store) throw new Error('IndexedDB unavailable');
+    const response = await fetch('/api/clear', {method: 'POST'});
+    if (!response.ok) throw new Error('Clear failed');
+    await store.clear(accountId);
+    storedRecords.value = [];
+    detailsCache.clear();
+    savedFingerprints.clear();
+    drawerVisible.value = false;
+    activeFromTime.value = undefined;
+    verified.value = false;
+    const snapshot = await fetch('/api/state');
+    if (!snapshot.ok) throw new Error('State unavailable');
+    state.value = await snapshot.json();
+    storageError.value = false;
+  } catch {
+    clearError.value = true;
+  } finally {
+    clearing.value = false;
+  }
+}
 async function findMatches() {
   searchStarting.value = true;
   try {
@@ -232,9 +269,11 @@ async function findMatches() {
   }
 }
 async function refresh() {
+  const generation = stateGeneration;
   const response = await fetch('/api/state');
   if (!response.ok) throw new Error();
   const snapshot: State = await response.json();
+  if (clearing.value || generation !== stateGeneration) return;
   state.value = snapshot;
   syncLibrary(snapshot);
 }
