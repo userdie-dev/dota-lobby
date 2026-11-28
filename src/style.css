@@ -80,6 +80,10 @@ body {
   min-height: 100vh;
   background: linear-gradient(rgba(17, 24, 39, 0.62), rgba(17, 24, 39, 0.72)), url('./assets/bg.jpg') center top / cover fixed no-repeat;
 }
+/* The root already reserves the scrollbar gutter; PrimeVue must not add it again. */
+body.p-overflow-hidden {
+  padding-right: 0;
+}
 .container {
   max-width: 1200px;
   margin: auto;
@@ -179,6 +183,27 @@ h2 {
   margin: 22px 0;
   color: var(--text-color-secondary);
   font-size: 13px;
+}
+.history-status {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 22px 0;
+  padding: 14px 16px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.history-status-partial {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.3);
+}
+.history-status-complete {
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(6, 78, 59, 0.3);
 }
 .dot {
   width: 8px;

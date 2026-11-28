@@ -19,9 +19,12 @@
       <div><strong>Идёт поиск матчей</strong><p class="muted mt-2">{{ state.message }}</p></div>
     </div>
     <template v-else>
-      <div class="status" role="status" aria-live="polite">
+      <div v-if="hasServerSummary && (state.status === 'partial' || state.status === 'complete')" :class="['history-status', state.status === 'complete' ? 'history-status-complete' : 'history-status-partial']" role="status" aria-live="polite">
+        <strong>{{ state.status === 'complete' ? 'История за выбранный период просмотрена полностью' : 'История может быть неполной' }}</strong>
+        <span v-if="state.status === 'partial'">{{ state.message }}</span>
+      </div>
+      <div v-else-if="state.message && state.message !== 'Steam подключён. Выберите дату и нажмите «Найти»'" class="status" role="status" aria-live="polite">
         <span class="dot"></span>{{ state.message }}
-        <span v-if="state.summary?.status === 'partial'">· промежуточные данные</span>
       </div>
       <p v-if="state.diagnostics" class="diagnostics">
         За этот поиск Steam вернул {{ state.diagnostics.received }} матчей, из них тренировочных лобби: {{ state.diagnostics.practice }}.
