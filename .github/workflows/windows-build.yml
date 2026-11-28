@@ -58,13 +58,34 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
 
+      - name: Determine release version
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+        id: release-version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pages = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to list GitHub releases' }
+          $releases = @($pages | ForEach-Object { $_ })
+          $tag = "build-$env:GITHUB_SHA"
+          $existing = $releases | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+          if ($existing -and $existing.name -match '^1\.\d+$') {
+            $version = $existing.name
+          } else {
+            $numbers = @($releases | ForEach-Object { if ($_.name -match '^1\.(\d+)$') { [int]$Matches[1] } })
+            $next = if ($numbers.Count) { ($numbers | Measure-Object -Maximum).Maximum + 1 } else { 0 }
+            $version = "1.$next"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
       - name: Publish GitHub Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.sha }}
           target_commitish: ${{ github.sha }}
-          name: Build ${{ github.sha }}
+          name: ${{ steps.release-version.outputs.version }}
           files: release/*.exe
           fail_on_unmatched_files: true
           generate_release_notes: true

@@ -33,7 +33,7 @@ pnpm run export
 
 Для разработки нужны Node.js 22.12+ и pnpm 10.12.1. После установки зависимостей командой pnpm install --frozen-lockfile команда pnpm run desktop:dev запускает Electron, а pnpm run dist:win собирает установщик в каталоге release на Windows.
 
-GitHub Actions собирает Windows-установщик при отправке каждого коммита в любую ветку, в pull request и при ручном запуске. Установщик доступен как артефакт dota-lobby-windows-installer. При отправке коммита в ветку workflow также публикует установщик в GitHub Releases и автоматически создаёт служебный тег `build-<хеш коммита>`.
+GitHub Actions собирает Windows-установщик при отправке каждого коммита в любую ветку, в pull request и при ручном запуске. Установщик доступен как артефакт dota-lobby-windows-installer. При отправке коммита в ветку workflow также публикует установщик в GitHub Releases с последовательным названием `1.0`, `1.1` и так далее и автоматически создаёт служебный тег `build-<хеш коммита>`.
 
 ## Проверки
 
