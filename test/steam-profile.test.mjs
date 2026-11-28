@@ -1,6 +1,6 @@
 ﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {loadSteamProfile} from '../steam-profile.mjs';
+import {loadSteamProfile} from '../src/backend/steam-profile.mjs';
 
 test('profile exposes the account ID immediately and adds Steam persona data', () => {
   const profiles = [];

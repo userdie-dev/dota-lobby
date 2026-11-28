@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {createTokenStore} from '../steam-token-store.mjs';
+import {createTokenStore} from '../src/backend/steam-token-store.mjs';
 
 test('stores encrypted credentials and removes them on request', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dota-token-'));

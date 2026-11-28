@@ -4,10 +4,10 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {EventEmitter} from 'node:events';
-import {isVerifiedMatch} from '../verified-matches.mjs';
+import {isVerifiedMatch} from '../src/backend/verified-matches.mjs';
 import {exportHistory, HistoryError} from '../server-dist/export.js';
 import {MatchDetailsRequest, MatchDetailsResponse} from '../server-dist/protocol.js';
-import {gcSession} from '../gc-session.mjs';
+import {gcSession} from '../src/backend/gc-session.mjs';
 
 test('verified matches require at least one listed player and treat hidden players as unknown', async () => {
   const details = players => async () => ({match:{match_id:'10', players}});
@@ -57,7 +57,7 @@ test('unknown player details keep the page resumable and never add the unchecked
 });
 
 test('only matches with exactly ten players qualify', async () => {
-  const {hasTenPlayers} = await import('../verified-matches.mjs');
+  const {hasTenPlayers} = await import('../src/backend/verified-matches.mjs');
   for (const count of [0, 2, 4, 9, 11]) assert.equal(hasTenPlayers({players: Array(count).fill({})}), false);
   assert.equal(hasTenPlayers({players: Array(10).fill({})}), true);
   assert.equal(hasTenPlayers(undefined), false);

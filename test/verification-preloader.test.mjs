@@ -1,6 +1,6 @@
 ﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {preloadMatches} from '../verification-preloader.mjs';
+import {preloadMatches} from '../src/backend/verification-preloader.mjs';
 
 test('preloads unopened matches, skips delays for cached data and reports progress', async () => {
   const loaded = [];

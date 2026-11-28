@@ -1,8 +1,8 @@
 ﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {clientToken} from '../steam-auth.mjs';
-import {gcSession} from '../gc-session.mjs';
+import {clientToken} from '../src/backend/steam-auth.mjs';
+import {gcSession} from '../src/backend/gc-session.mjs';
 import {Request, Response} from '../server-dist/protocol.js';
 
 test('QR authentication returns the token for the confirmed Steam session', async () => {

@@ -1,5 +1,5 @@
-import { Request, MatchDetailsRequest, decodeHistory, decodeMatchDetails } from './server-dist/protocol.js';
-import { HistoryError } from './server-dist/export.js';
+import { Request, MatchDetailsRequest, decodeHistory, decodeMatchDetails } from '../../server-dist/protocol.js';
+import { HistoryError } from '../../server-dist/export.js';
 
 // Only accept a history reply for the outstanding request. A timed-out reply
 // may still arrive after a retry has started.

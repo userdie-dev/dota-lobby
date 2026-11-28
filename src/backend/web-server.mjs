@@ -7,7 +7,7 @@ import {writeFile, rm} from 'node:fs/promises';
 import SteamUser from 'steam-user';
 import open from 'open';
 import {gcSession} from './gc-session.mjs';
-import {exportHistory, HistoryError} from './server-dist/export.js';
+import {exportHistory, HistoryError} from '../../server-dist/export.js';
 import {clientToken} from './steam-auth.mjs';
 import {watchSteamConnection} from './steam-connection.mjs';
 import {loadSteamProfile} from './steam-profile.mjs';
@@ -16,7 +16,7 @@ import {openMatchDetailsCache} from './match-details-cache.mjs';
 import {preloadMatches} from './verification-preloader.mjs';
 import {createMatchesWorkbook} from './excel-export.mjs';
 
-const appDirectory = path.dirname(fileURLToPath(import.meta.url));
+const appDirectory = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 
 export async function startWebServer({port = 1420, dataDir = process.cwd(), staticDir = path.join(appDirectory, 'dist'), cli = false, autoAuthenticate = true, tokenStore} = {}) {
 const app = express();

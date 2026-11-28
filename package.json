@@ -7,11 +7,11 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "export": "pnpm run build:server && node web-server.mjs --cli",
-    "dev": "pnpm run build && node web-server.mjs",
+    "export": "pnpm run build:server && node src/backend/web-server.mjs --cli",
+    "dev": "pnpm run build && node src/backend/web-server.mjs",
     "build:server": "tsc -p tsconfig.server.json",
     "build": "vue-tsc --noEmit && vite build && pnpm run build:server",
-    "start": "node web-server.mjs",
+    "start": "node src/backend/web-server.mjs",
     "test": "pnpm run build:server && node --test",
     "desktop:dev": "pnpm run build && electron .",
     "dist:win": "pnpm run build && electron-builder --win nsis --x64 --publish never"
@@ -58,7 +58,7 @@
       "dist/**/*",
       "server-dist/**/*",
       "electron/**/*",
-      "*.mjs",
+      "src/backend/*.mjs",
       "src/verified-players.json",
       "package.json"
     ],

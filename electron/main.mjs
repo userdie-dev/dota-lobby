@@ -1,7 +1,7 @@
 ﻿import {app, BrowserWindow, dialog, shell, safeStorage} from 'electron';
 import path from 'node:path';
-import {startWebServer} from '../web-server.mjs';
-import {createTokenStore} from '../steam-token-store.mjs';
+import {startWebServer} from '../src/backend/web-server.mjs';
+import {createTokenStore} from '../src/backend/steam-token-store.mjs';
 
 let window;
 let localServer;

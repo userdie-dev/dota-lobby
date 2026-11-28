@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp, rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {openMatchDetailsCache} from '../match-details-cache.mjs';
-import {classifyMatch} from '../verified-matches.mjs';
+import {openMatchDetailsCache} from '../src/backend/match-details-cache.mjs';
+import {classifyMatch} from '../src/backend/verified-matches.mjs';
 
 test('match compositions survive restart and remain isolated by account', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dota-details-'));

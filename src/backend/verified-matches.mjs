@@ -1,7 +1,7 @@
-import {HistoryError} from './server-dist/export.js';
+import {HistoryError} from '../../server-dist/export.js';
 import {createRequire} from 'node:module';
 
-const playerIds = new Set(createRequire(import.meta.url)('./src/verified-players.json'));
+const playerIds = new Set(createRequire(import.meta.url)('../verified-players.json'));
 
 export function classifyMatch(details, currentAccountId) {
   if (!Number.isSafeInteger(currentAccountId) || currentAccountId <= 0 || !details?.players?.length) return null;

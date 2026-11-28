@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {startWebServer} from '../web-server.mjs';
+import {startWebServer} from '../src/backend/web-server.mjs';
 
 test('local server binds to an available loopback port and serves the configured app', async () => {
   const staticDir = await mkdtemp(path.join(os.tmpdir(), 'dota-static-'));

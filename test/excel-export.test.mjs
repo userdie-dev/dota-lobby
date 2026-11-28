@@ -1,7 +1,7 @@
 ﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import {createMatchesWorkbook} from '../excel-export.mjs';
+import {createMatchesWorkbook} from '../src/backend/excel-export.mjs';
 
 test('Excel export preserves large IDs, UTC timestamps and unknown results', async () => {
   const bytes = await createMatchesWorkbook([
