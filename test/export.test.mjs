@@ -88,3 +88,22 @@ test('automatically scans hero histories, merges older matches and resumes after
     assert.equal(heroes.filter(id => id === 145).length, 2);
   } finally { await rm(dir, {recursive:true, force:true}); }
 });
+
+test('a new sweep after an exhausted hero queue keeps previously found matches', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dota-rescan-'));
+  try {
+    const {writeFile} = await import('node:fs/promises');
+    await writeFile(path.join(dir, 'checkpoint.json'), JSON.stringify({
+      account_id: '1', status: 'partial', cursor: null, matches: [match(42, 1, true)],
+      hero_queue: [1], hero_index: 1
+    }));
+    const calls = [];
+    const result = await exportHistory({accountId: 1, dir, request: async cursor => {
+      calls.push(cursor);
+      return {matches: []};
+    }});
+    assert.deepEqual(calls, [null]);
+    assert.equal(result.practice_matches, 1);
+    assert.equal(result.wins, 1);
+  } finally { await rm(dir, {recursive: true, force: true}); }
+});

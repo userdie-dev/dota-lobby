@@ -30,12 +30,11 @@
         За этот поиск Steam вернул {{ state.diagnostics.received }} матчей, из них тренировочных лобби: {{ state.diagnostics.practice }}.
         <a v-if="state.summary" href="/api/download/history-diagnostics.json">Скачать данные для проверки</a>
       </p>
-      <p v-if="clearError" class="diagnostics" role="alert">Не удалось очистить историю. Повторите попытку.</p>
       <p v-if="storageError" class="diagnostics">Не удалось сохранить матчи в браузере. Проверьте доступ к хранилищу.</p>
       <template v-if="hasResults">
         <MatchStats :summary="displaySummary" :partial="state.summary?.status !== 'complete' || (verified && unverifiedCount > 0)" />
         <MatchResults :matches="filteredMatches" v-model:verified="verified" :busy="busy" :hasSummary="hasServerSummary" :hasMatches="hasResults"
-              :drawerVisible="drawerVisible" :verificationProgress="state.verificationProgress" @select="openMatch" @clear="clearMatches" />
+              :drawerVisible="drawerVisible" :verificationProgress="state.verificationProgress" @select="openMatch" />
       </template>
     </template>
     <MatchDrawer v-model:visible="drawerVisible" :match="selectedMatch" :details="selectedDetails" :loading="detailsLoading"
@@ -75,10 +74,9 @@ watch(() => state.value.authenticated, (authenticated, previous) => {
   else if (previous) accountDialog.value = true;
 });
 const searchStarting = ref(false);
-const clearing = ref(false);
 const fromDate = ref<Date | null>(null);
 const verified = ref(false);
-const busy = computed(() => clearing.value || searchStarting.value || state.value.status === 'running');
+const busy = computed(() => searchStarting.value || state.value.status === 'running');
 const verifiedIds = new Set(verifiedPlayers);
 const selectedMatch = ref<Match | null>(null);
 const drawerVisible = ref(false);
@@ -94,7 +92,6 @@ const storedRecords = ref<StoredMatch[]>([]);
 const activeAccountId = ref<string | null>(null);
 const activeFromTime = ref<number | undefined>();
 const storageError = ref(false);
-const clearError = ref(false);
 const storePromise = openMatchStore().catch(() => null);
 let libraryTail: Promise<void> = Promise.resolve();
 let stateGeneration = 0;
@@ -108,7 +105,6 @@ const sorted = computed(() => {
     .sort((a,b) => (b.start_time ?? 0) - (a.start_time ?? 0));
 });
 function syncLibrary(snapshot: State) {
-  if (clearing.value) return;
   const accountId = snapshot.authenticated && snapshot.account ? String(snapshot.account.accountId) : null;
   if (!accountId) return;
   const changed = accountId !== activeAccountId.value;
@@ -123,7 +119,7 @@ function syncLibrary(snapshot: State) {
   const statuses = snapshot.summary?.account_id === accountId ? snapshot.verifiedMatches ?? {} : {};
   libraryTail = libraryTail.then(async () => {
     const store = await storePromise;
-    if (!store) throw new Error('IndexedDB недоступна');
+    if (!store) throw new Error('Хранилище недоступно');
     if (activeAccountId.value !== accountId) return;
     if (changed) {
       const records = await store.read(accountId);
@@ -184,7 +180,7 @@ function getDetails(matchId: string): Promise<MatchDetails> {
         await libraryTail;
         try {
           const store = await storePromise;
-          if (!store) throw new Error('IndexedDB недоступна');
+          if (!store) throw new Error('Хранилище недоступно');
           await store.saveDetails(accountId, matchId, result);
         }
         catch { storageError.value = true; }
@@ -227,35 +223,6 @@ async function retrySignIn() {
     state.value.message = 'Не удалось повторить вход в Steam';
   }
 }
-async function clearMatches() {
-  const accountId = activeAccountId.value;
-  if (!accountId || clearing.value) return;
-  clearing.value = true;
-  clearError.value = false;
-  stateGeneration++;
-  try {
-    await libraryTail;
-    const store = await storePromise;
-    if (!store) throw new Error('IndexedDB unavailable');
-    const response = await fetch('/api/clear', {method: 'POST'});
-    if (!response.ok) throw new Error('Clear failed');
-    await store.clear(accountId);
-    storedRecords.value = [];
-    detailsCache.clear();
-    savedFingerprints.clear();
-    drawerVisible.value = false;
-    activeFromTime.value = undefined;
-    verified.value = false;
-    const snapshot = await fetch('/api/state');
-    if (!snapshot.ok) throw new Error('State unavailable');
-    state.value = await snapshot.json();
-    storageError.value = false;
-  } catch {
-    clearError.value = true;
-  } finally {
-    clearing.value = false;
-  }
-}
 async function findMatches() {
   searchStarting.value = true;
   try {
@@ -276,7 +243,7 @@ async function refresh() {
   const response = await fetch('/api/state');
   if (!response.ok) throw new Error();
   const snapshot: State = await response.json();
-  if (clearing.value || generation !== stateGeneration) return;
+  if (generation !== stateGeneration) return;
   state.value = snapshot;
   syncLibrary(snapshot);
 }

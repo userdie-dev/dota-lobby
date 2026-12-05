@@ -3,6 +3,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {openMatchStore} from '../src/match-store.mjs';
 
+const storage = new Map();
+globalThis.localStorage = {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value))};
+
 test('browser storage merges matches and verified results without mixing accounts', async () => {
   const db = await openMatchStore('test-matches-' + Date.now());
   try {

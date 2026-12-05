@@ -63,6 +63,10 @@ export async function exportHistory({ accountId, dir, request, onSaved, fromTime
     return summary;
   }
   if (state.status === 'complete') state = { account_id: String(accountId), status: 'partial', cursor: null, matches: [] };
+  else if (state.hero_queue && (state.hero_index ?? 0) >= state.hero_queue.length) {
+    // A finished sweep has no cursor left to resume; start a new sweep but keep its results.
+    state = { account_id: String(accountId), status: 'partial', cursor: null, matches: state.matches };
+  }
   if (tryHeroHistory && (state.history_ids?.length ?? 0) >= 100 && !state.history_heroes && !state.hero_queue) {
     state.cursor = null;
     state.history_heroes = [];
@@ -77,7 +81,7 @@ export async function exportHistory({ accountId, dir, request, onSaved, fromTime
   while (true) {
     if (state.hero_queue && (state.hero_index ?? 0) >= state.hero_queue.length) {
       state.status = 'partial';
-      state.reason = 'Steam перестал возвращать историю. Дополнительный поиск по героям завершён; полнота более старой истории не подтверждена.';
+      state.reason = 'Steam перестал возвращать историю. Возможно, лимит поиска на сегодня исчерпан. Попробуйте завтра снова; более старые матчи могли остаться ненайденными.';
       return persist();
     }
     let page: Match[], oldest: bigint | undefined;
@@ -122,7 +126,7 @@ export async function exportHistory({ accountId, dir, request, onSaved, fromTime
           continue;
         }
         state.status = 'partial';
-        state.reason = 'Steam перестал возвращать историю. Дополнительно проверены герои из последних матчей; полнота более старой истории не подтверждена.';
+        state.reason = 'Steam перестал возвращать историю. Возможно, лимит поиска на сегодня исчерпан. Попробуйте завтра снова; более старые матчи могли остаться ненайденными.';
         return persist();
       }
       if (!reachedDate && tryHeroHistory && historyIds.size >= 100) {
@@ -136,7 +140,7 @@ export async function exportHistory({ accountId, dir, request, onSaved, fromTime
       }
       if (!reachedDate && historyIds.size >= 100) {
         state.status = 'partial';
-        state.reason = 'Steam перестал возвращать историю после ' + historyIds.size + ' матчей. Более старые матчи могли остаться за пределами доступной истории.';
+        state.reason = 'Steam перестал возвращать историю после ' + historyIds.size + ' матчей. Возможно, лимит поиска на сегодня исчерпан. Попробуйте завтра снова; более старые матчи могли остаться ненайденными.';
       } else {
         state.status = 'complete';
         delete state.reason;

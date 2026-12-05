@@ -6,7 +6,6 @@
         <ToggleButton :modelValue="verified" @update:modelValue="emit('update:verified', Boolean($event))"
           onLabel="Проверенные матчи" offLabel="Проверенные матчи" :disabled="busy || !hasMatches" aria-label="Проверенные матчи" />
         <Button v-if="hasSummary" label="Скачать" aria-haspopup="true" aria-controls="export-menu" @click="exportMenu?.toggle($event)" />
-        <Button type="button" label="Очистить" severity="danger" outlined :disabled="busy" @click="emit('clear')" />
         <Menu id="export-menu" ref="exportMenu" :model="exportOptions" class="export-menu" popup>
           <template #start><div class="export-menu-heading">Скачать как</div></template>
           <template #item="{ item, props: itemProps }">
@@ -56,7 +55,7 @@ import HeroAvatar from './HeroAvatar.vue';
 import {duration, heroName} from '../hero';
 import type {Match} from '../types';
 const props = defineProps<{matches: Match[]; verified: boolean; busy: boolean; hasSummary: boolean; hasMatches: boolean; drawerVisible: boolean; verificationProgress?: {checked: number; total: number; running: boolean}}>();
-const emit = defineEmits<{(event: 'select', match: Match): void; (event: 'clear'): void; (event: 'update:verified', value: boolean): void}>();
+const emit = defineEmits<{(event: 'select', match: Match): void; (event: 'update:verified', value: boolean): void}>();
 const exportMenu = ref<InstanceType<typeof Menu> | null>(null);
 const exportOptions = [
   {label: 'Excel', extension: 'XLS', description: 'Таблица с форматированием', command: () => { window.location.href = '/api/download/matches.xlsx'; }},
